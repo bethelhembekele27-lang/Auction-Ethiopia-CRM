@@ -22,6 +22,24 @@ import re
 ET_PHONE_RE = re.compile(r'^(?:\+251|0)(9|7)\d{8}$')
 
 
+def _status_from(v, visitor_label='Visitor'):
+    """Collapses a PartyVerification row into one of five display states.
+    visitor_label lets callers use the right party name — "Visitor" for
+    visitations, "Winner" for pickups — since the underlying model always
+    calls this side "visitor" internally regardless of context."""
+    if v is None:
+        return 'Not sent'
+    guide_ok = bool(v.guideVerifiedAt)      # the visitor/winner confirmed the guide
+    visitor_ok = bool(v.visitorVerifiedAt)  # the guide confirmed the visitor/winner
+    if guide_ok and visitor_ok:
+        return 'Fully verified'
+    if visitor_ok:
+        return f'{visitor_label} verified'  # the guide confirmed the visitor/winner
+    if guide_ok:
+        return 'Guide verified'  # the visitor/winner confirmed the guide
+    return 'Sent, not verified'
+
+
 def _verification_status(subject_type, subject_id, visitor_label='Visitor'):
     """
     Looks up the PartyVerification for this subject and collapses it into
@@ -41,17 +59,7 @@ def _verification_status(subject_type, subject_id, visitor_label='Visitor'):
     """
     from .models import PartyVerification
     v = PartyVerification.objects.filter(subjectType=subject_type, subjectId=subject_id).first()
-    if v is None:
-        return 'Not sent'
-    guide_ok = bool(v.guideVerifiedAt)      # the visitor/winner confirmed the guide
-    visitor_ok = bool(v.visitorVerifiedAt)  # the guide confirmed the visitor/winner
-    if guide_ok and visitor_ok:
-        return 'Fully verified'
-    if visitor_ok:
-        return f'{visitor_label} verified'  # the guide confirmed the visitor/winner
-    if guide_ok:
-        return 'Guide verified'  # the visitor/winner confirmed the guide
-    return 'Sent, not verified'
+    return _status_from(v, visitor_label)
 
 
 def validate_ethiopian_phone(value):
@@ -719,6 +727,9 @@ class AppointmentSerializer(serializers.ModelSerializer):
     def get_verificationStatus(self, obj):
         if obj.isCustom:
             return 'No pass'
+        vmap = self.context.get('vmap')
+        if vmap is not None:
+            return _status_from(vmap.get(obj.publicId))
         return _verification_status('visitation', obj.publicId)
 
     def get_visitWindow(self, obj):
@@ -1110,6 +1121,9 @@ class PickupSerializer(serializers.ModelSerializer):
         ]
 
     def get_verificationStatus(self, obj):
+        vmap = self.context.get('vmap')
+        if vmap is not None:
+            return _status_from(vmap.get(obj.publicId), 'Winner')
         return _verification_status('pickup', obj.publicId, visitor_label='Winner')
 
     def validate_phone(self, value):

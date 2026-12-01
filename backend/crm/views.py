@@ -42,6 +42,7 @@ from django.core.cache import cache
 import hmac
 import logging
 import os
+from datetime import timedelta
 from .push import send_push_to_user
 from .pfm_client import fetch_verified_winners
 from rest_framework import serializers as drf_serializers
@@ -493,6 +494,10 @@ class InquiryListCreateView(RoleRequiredAPIView):
                 Q(callerName__icontains=q) | Q(phone__icontains=q) |
                 Q(company__icontains=q) | Q(publicId__icontains=q)
             )
+        else:
+            # Keep the unfiltered payload bounded as years pass; search
+            # still reaches everything.
+            qs = qs.filter(dateTime__gte=timezone.now() - timedelta(days=365))
 
         return Response(InquirySerializer(qs, many=True, context={'request': request}).data)
 
@@ -759,7 +764,7 @@ class VisitSetupListCreateView(RoleRequiredAPIView):
     required_roles = ROLES_ANY_AUTHENTICATED_USER
 
     def get(self, request):
-        qs = VisitSetup.objects.all().order_by('-createdDate')
+        qs = VisitSetup.objects.select_related('createdBy').order_by('-createdDate')
 
         q = request.query_params.get('q')
         if q:
@@ -878,7 +883,8 @@ class AppointmentListCreateView(RoleRequiredAPIView):
         if auction:
             qs = qs.filter(auction=auction)
 
-        return Response(AppointmentSerializer(qs, many=True).data)
+        vmap = {v.subjectId: v for v in PartyVerification.objects.filter(subjectType='visitation')}
+        return Response(AppointmentSerializer(qs, many=True, context={'vmap': vmap}).data)
 
     def post(self, request):
         serializer = AppointmentSerializer(data=request.data)
@@ -1016,7 +1022,8 @@ class PickupListCreateView(RoleRequiredAPIView):
         status_param = request.query_params.get('status')
         if status_param:
             qs = qs.filter(status=status_param)
-        return Response(PickupSerializer(qs, many=True).data)
+        vmap = {v.subjectId: v for v in PartyVerification.objects.filter(subjectType='pickup')}
+        return Response(PickupSerializer(qs, many=True, context={'vmap': vmap}).data)
 
     def post(self, request):
         serializer = PickupSerializer(data=request.data, context={'request': request})
@@ -1236,7 +1243,7 @@ class EscalationListCreateView(RoleRequiredAPIView):
 
     def get(self, request):
         role_key = _role_key_for(request.user)
-        qs = Escalation.objects.all().order_by('-createdAt')
+        qs = Escalation.objects.select_related('inquiry', 'createdBy').order_by('-createdAt')
 
         if role_key == 'call_operator':
             qs = qs.filter(createdBy=request.user)
@@ -1501,6 +1508,21 @@ class HealthView(RoleRequiredAPIView):
     throttle_classes = []
 
     def get(self, request):
+        return Response({'status': 'ok'})
+
+
+class HealthDbView(RoleRequiredAPIView):
+    """
+    GET /api/health/db/ — PUBLIC. Same shape as /api/health/ but performs
+    one trivial DB query. Point the uptime monitor here (on a slower
+    interval than the liveness check) so the Neon database doesn't scale
+    to zero between real traffic.
+    """
+    required_roles = ROLES_PUBLIC
+    throttle_classes = []
+
+    def get(self, request):
+        Role.objects.exists()
         return Response({'status': 'ok'})
 
 

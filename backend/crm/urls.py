@@ -5,12 +5,13 @@ from .views import (
     AppointmentSendConfirmationView,AppointmentPreviewConfirmationView,AppointmentBulkSendConfirmationView,ComplaintListCreateView,ComplaintDetailView,EscalationListCreateView,EscalationResolveView,AuditLogListView,AuditLogClearView,GoogleLoginView,
     RoleDeleteView,ChangePasswordView,UpdateUsernameView,PushSubscribeView,PushUnsubscribeView, VapidPublicKeyView,TriggerFollowupRemindersView,PassResolveView,PassVerifyView,
     PickupListCreateView, PickupDetailView, PickupSendConfirmationView, PickupPreviewConfirmationView, PickupBulkSendConfirmationView,
-    HealthView, SavedLocationView,
+    HealthView, HealthDbView, SavedLocationView,
     PfmPreviewView, PfmImportView,
 )
 
 urlpatterns = [
     path('health/', HealthView.as_view(), name='health'),
+    path('health/db/', HealthDbView.as_view(), name='health-db'),
 
     # PFM verified-winner import. Creates Pickups directly, so there is no
     # separate winners listing/scheduling API.

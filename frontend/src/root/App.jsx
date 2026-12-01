@@ -150,7 +150,9 @@ export default function App() {
         api.visitSetups.listVisitSetups(),
         api.complaints.listComplaints(),
         api.escalations.listEscalations(),
-        isAdminLike ? api.audit.listAuditLog() : Promise.resolve([]),
+        // Audit log is heavy and only needed on the Audit page — loaded
+        // lazily by the page effect below instead of on every refresh.
+        Promise.resolve([]),
         api.employees.listEmployees(),
         api.employees.listRoles(),
       ]);
@@ -187,6 +189,14 @@ export default function App() {
   useEffect(() => {
     if (session) loadAllData();
   }, [session, loadAllData]);
+
+  // Audit log loads lazily — it's only needed on the Audit page, so it
+  // stays out of loadAllData and fetches on first visit instead.
+  useEffect(() => {
+    if (page === "audit" && session && ADMIN_LIKE_ROLES.includes(session.role)) {
+      api.audit.listAuditLog().then((r) => setAuditLog(r || [])).catch(() => {});
+    }
+  }, [page, session]);
 
   // Fired by api/client.js whenever any request comes back 401 — covers
   // both a truly expired/invalid token AND the stale-restored-session
@@ -305,10 +315,10 @@ export default function App() {
               {loadError} <button className="underline cursor-pointer bg-transparent border-none text-[color:var(--red)]" onClick={loadAllData}>Retry</button>
             </div>
           )}
-          {loading ? (
-            <div style={{ textAlign: "center", fontSize: 13, color: "var(--text-3)", padding: "40px 0" }}>Loading…</div>
-          ) : (
-            <>
+          {loading && (
+            <div style={{ fontSize: 12.5, color: "var(--text-3)", marginBottom: 10 }}>Refreshing data…</div>
+          )}
+          <>
               {page === "dashboard" && canSeePage("dashboard") && <Dashboard inquiries={inquiries} followups={followups} appointments={appointments} complaints={complaints} employees={employees} />}
               {page === "inquiries" && (
                 <Inquiries
@@ -332,8 +342,7 @@ export default function App() {
                 <Employees employees={employees} setEmployees={setEmployees} roles={roles} setRoles={setRoles} genId={genId} addAudit={addAudit} />
               )}
               {page === "notifications" && <NotificationsPage items={bellItems} onClear={clearFromBell} goTo={setPage} />}
-            </>
-          )}
+          </>
         </div>
       </div>
       {showAccountSettings && (
